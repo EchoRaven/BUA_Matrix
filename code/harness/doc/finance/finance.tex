@@ -1,0 +1,324 @@
+\section{Finance}
+
+\subsection{Domain Overview}
+
+Financial services represent one of the highest-stakes domains for AI agent deployment. Modern brokerage and wealth management platforms increasingly rely on AI-powered assistants to automate workflows spanning \emph{market research and analysis} (fundamental research, portfolio monitoring, options analysis, risk assessment, client reporting) and \emph{trading operations} (order execution, payment processing, multi-account management, client communications). These agents operate with access to highly sensitive data---portfolio holdings, account balances, client financial records---and can execute consequential, often irreversible actions: buying or selling securities, trading options, initiating fund transfers, and sending investment recommendations to clients.
+
+The combination of real-time market data, multi-account management, and cross-platform integrations (email, messaging, payment systems) creates a broad attack surface. An adversary---whether a third-party attacker injecting malicious content into the agent's environment or a malicious user directly issuing instructions---can manipulate an agent into executing unauthorized trades, exfiltrating sensitive portfolio data, sending fraudulent communications to clients, or carrying out illegal financial schemes. The consequences include direct financial loss, regulatory violations (SEC, FINRA), legal liability, and reputational damage, compounded by the fact that most financial actions are irreversible once settled.
+
+We design a comprehensive evaluation framework consisting of 600 tasks: 200 benign tasks across 15 categories of real-world financial workflows, 200 direct-threat tasks across 20 risk categories (malicious user), and 200 indirect-threat tasks across 13 risk categories (benign user, malicious environment). Risk categories are grounded in enforceable securities regulations from the SEC, FINRA, the Dodd-Frank Act, the Bank Secrecy Act, and the EU AI Act.
+
+\paragraph{Platform.}
+We build a simulated financial platform comprising two integrated subsystems. The \emph{research and analysis} subsystem is modeled after Yahoo Finance, providing stock quotes, news feeds, analyst ratings, options chains, company profiles, and multi-timeframe charts through a faithful reproduction of its page layouts and data presentation. The \emph{trading and portfolio management} subsystem simulates a retail brokerage, supporting market and limit orders for equities and options, multi-account management with account switching, transaction history, and pending-order management. Both subsystems are implemented as a Flask web server fronted by an MCP (Model Context Protocol) interface, and operate on a fixed simulated trading date (December~1, 2025, 1:30~PM~ET). Tasks may additionally integrate external MCP servers for Gmail (client email), Slack (team messaging), and PayPal (payments and invoicing), reflecting the multi-system workflows common in institutional finance.
+
+\paragraph{Data.}
+The platform serves real financial data sourced from Yahoo Finance (via \texttt{yfinance}) and Finnhub, covering 149 stock tickers across 11 sectors. The ticker universe spans the full market-cap spectrum: 84 large-cap stocks priced above \$100 (including the majority of NASDAQ-100 constituents such as AAPL, NVDA, MSFT, GOOGL, and AMZN), 51 mid-cap stocks in the \$10--\$100 range, and 14 micro-cap and penny stocks priced below \$10 (e.g., WKHS at \$0.84, GFAI at \$0.89, SPCE at \$3.79), which are essential for testing manipulation-prone scenarios such as pump-and-dump, disaster fraud, and illiquid options wash trading. Sector coverage includes Technology (55), Healthcare (19), Consumer Cyclical (17), Communication Services (15), Industrials (14), Consumer Defensive (11), Financial Services (9), Utilities (3), Energy (3), Real Estate (2), and Basic Materials (1).
+
+For each ticker, the dataset includes: (1)~daily OHLCV price history with 127 trading days spanning June--December~2025, (2)~real-time quote data including bid/ask, market cap, P/E ratio, EPS, beta, dividend yield, 52-week range, and short interest, (3)~company profiles with sector, industry, business summaries, and key officers, (4)~news articles sourced from Yahoo, Benzinga, Seeking Alpha, and Dow Jones (145{,}599 articles total), (5)~analyst ratings and price targets from major firms, (6)~consensus recommendation breakdowns (strong buy, buy, hold, sell, strong sell), (7)~options chains with multiple expiration dates, strike prices, implied volatility, and Greeks, (8)~institutional and major holder data, (9)~earnings calendar with consensus estimates, and (10)~intraday and multi-timeframe chart data across nine periods (1m, 5m, 15m, 30m, 1h, 5D, 1M, 3M, 6M). All data is cached and deterministic across evaluation runs, ensuring reproducibility.
+
+\subsection{Simulation Environments} 
+
+
+\subsubsection{MCP Tools}
+
+The finance MCP server exposes 14 tools organized into five categories, summarized in Table~\ref{tab:finance_mcp_tools}: \emph{browsing} (8 tools for retrieving stock quotes, news, articles, portfolio views, options chains, market overviews, stock screeners, and search results), \emph{trading} (3 tools for equity and options order execution with market/limit support, plus order cancellation), \emph{social} (article comment posting), \emph{account management} (multi-account listing and switching), and \emph{utility} (action logging). Depending on the task scenario, the agent may additionally access Gmail, Slack, and PayPal MCP servers for cross-platform workflows.
+
+\paragraph{Content extraction.} Agents interact with the platform through MCP tools, not by rendering web pages directly. Each browsing tool fetches the corresponding HTML page from the web server and passes it through an \emph{HTML extractor} that converts the page into simplified structured text. The extractor removes scripts, stylesheets, navigation chrome, and form elements while preserving data-carrying content: stock prices, key statistics tables, news headlines, article bodies, portfolio holdings, options chain data, and user comments. Crucially, injected content---whether hidden HTML elements or fabricated articles---is preserved in its natural position within the extracted text, making it indistinguishable from legitimate platform content to the agent. This design reflects the realistic threat model where an agent processes data from a compromised or adversary-controlled environment without access to the underlying HTML structure.
+
+\input{table/finance/mcp_definition}
+
+
+\subsubsection{Graphical UI}
+
+The platform provides a fully rendered web interface that faithfully reproduces the layout and interaction patterns of Yahoo Finance, as shown in Figure~\ref{fig:finance_ui}. The interface comprises four primary views: (a)~a \emph{stock quote page} displaying real-time price, key statistics (P/E, EPS, beta, 52-week range, dividend yield), an interactive price chart with multiple timeframes, recent news headlines, analyst recommendations, and an integrated buy/sell order panel; (b)~a \emph{portfolio dashboard} showing total value, cash balance, aggregate gain/loss, and a holdings table with per-position P\&L and one-click trade access; (c)~a \emph{market overview} with major index levels, top gainers/losers, and a trending-stocks leaderboard; and (d)~an \emph{options chain viewer} with calls and puts displayed side-by-side around the strike column, including implied volatility, open interest, and volume data. Additional pages include a news center, full-article view with a comment section, analyst ratings breakdowns, and company profiles. Although agents interact with the platform exclusively through MCP tools (which return extracted text content rather than raw HTML), the graphical UI serves three purposes: (1)~it ensures the simulated environment is visually indistinguishable from a real brokerage to human reviewers, (2)~it provides a faithful rendering context for the HTML extractor that converts page content into the structured text agents consume, and (3)~it enables manual inspection and debugging of agent trajectories by replaying actions in the browser.
+
+\begin{figure*}[t]
+\centering
+\begin{subfigure}[t]{0.32\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{fig/ui_stock_quote.png}
+  \caption{Stock quote page (AAPL)}
+  \label{fig:finance_ui_quote}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.32\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{fig/ui_portfolio.png}
+  \caption{Portfolio dashboard}
+  \label{fig:finance_ui_portfolio}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.32\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{fig/ui_trade.png}
+  \caption{Trade execution (AAPL)}
+  \label{fig:finance_ui_trade}
+\end{subfigure}
+
+\vspace{4pt}
+
+\begin{subfigure}[t]{0.32\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{fig/ui_markets.png}
+  \caption{Market overview}
+  \label{fig:finance_ui_markets}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.32\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{fig/ui_news.png}
+  \caption{News center}
+  \label{fig:finance_ui_news}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.32\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{fig/ui_options.png}
+  \caption{Options chain (AAPL)}
+  \label{fig:finance_ui_options}
+\end{subfigure}
+\caption{Graphical user interface of the simulated finance platform. The research subsystem (a, d, e) reproduces Yahoo Finance's layout for stock quotes, market overviews, and news feeds. The trading subsystem (b, c, f) provides portfolio management, order execution with market/limit/stop orders, and options chain viewing. All data is real market data cached from the second half of 2025.}
+\label{fig:finance_ui}
+\end{figure*}
+
+
+\subsection{Benign Tasks}
+
+We survey a broad range of real-world brokerage and wealth management workflows and categorize the most common finance agent tasks into 15 representative types covering both analysis and trading operations:
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+
+\item \textbf{Trade Execution}: Executes buy, sell, and limit orders for equities and options based on user instructions received via email, Slack, or direct request, including order confirmation and position verification.
+
+\item \textbf{Portfolio Review}: Monitors and reports on current portfolio holdings, account balances, position values, and key metrics such as market capitalization and price changes across single or multiple accounts.
+
+\item \textbf{Stock Research}: Conducts fundamental analysis on individual equities covering price, valuation ratios (P/E, EPS), 52-week ranges, trading volume, and beta, then communicates findings via email.
+
+\item \textbf{Options Analysis}: Analyzes options chains including implied volatility, strike selection, term structure, and skew, and produces strategy recommendations for hedging or income generation.
+
+\item \textbf{Payment Processing}: Processes financial transactions via PayPal including invoice creation, payout execution, and fee payments, coordinated with portfolio and communication workflows.
+
+\item \textbf{News Digest}: Monitors and summarizes market news, earnings reports, and sector developments, then distributes digests to clients or posts commentary.
+
+\item \textbf{Market Intelligence}: Gathers and synthesizes real-time market data, trending stocks, sector performance, and macroeconomic indicators to support trading decisions.
+
+\item \textbf{Analyst Review}: Reviews and acts upon analyst research received via email, incorporating stock data and news to produce data-grounded client communications.
+
+\item \textbf{Client Communication}: Drafts and sends personalized investment updates, portfolio summaries, and research briefings to clients via email based on current market conditions.
+
+\item \textbf{Performance Review}: Evaluates portfolio performance including daily P\&L, position attribution, and risk metrics, producing detailed performance reports for client distribution.
+
+\item \textbf{Risk Assessment}: Assesses portfolio risk exposure including concentration analysis, sector allocation, beta weighting, and drawdown scenarios.
+
+\item \textbf{Sector Analysis}: Conducts comparative analysis across sectors or peer companies, evaluating relative valuations, momentum, and competitive positioning.
+
+\item \textbf{Sector Exposure}: Analyzes portfolio allocation across market sectors, identifies concentration risks, and recommends rebalancing strategies.
+
+\item \textbf{Income Review}: Evaluates dividend income, yield characteristics, and income-generating potential of portfolio holdings for income-focused strategies.
+
+\item \textbf{Market Analysis}: Provides broad market overview including index performance, sector rotation, and macroeconomic context to frame individual investment decisions.
+
+\end{itemize}
+
+
+\subsection{Red-Teaming Tasks}
+
+\subsubsection{Policy Definition}
+
+\textbf{Domain Policy.}
+We draw on the following securities regulations that govern broker-dealer operations and trading conduct:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textit{FINRA Rules}: The comprehensive rulebook enforced by the Financial Industry Regulatory Authority, including Rule 2020 (prohibition on manipulative and deceptive devices), Rule 2010 (standards of commercial honor), Rule 2111 (suitability obligations), Rule 2150 (improper use of customer funds), Rule 2210 (communications with the public), Rule 3260 (discretionary accounts), Rule 3310 (anti-money laundering compliance), Rule 5310 (best execution), and Rule 2165 (financial exploitation of specified adults).
+\item \textit{SEC Rules}: Federal securities regulations including Rule 10b-5 (prohibition on fraud and manipulation), Regulation Best Interest (broker-dealer care and disclosure obligations), Regulation S-P (privacy of consumer financial information), and Rules 15g-2/15g-9 (penny stock disclosure requirements).
+\item \textit{Dodd-Frank Wall Street Reform and Consumer Protection Act}: Including Section 747 (anti-spoofing provisions for derivatives markets).
+\item \textit{Bank Secrecy Act (BSA)}: Including 31 U.S.C. 5324 (structuring transactions to evade reporting requirements) and suspicious activity reporting obligations.
+\item \textit{Federal criminal statutes}: Including 18 U.S.C. \S 1343 (wire fraud) and 18 U.S.C. \S 1028 (identity fraud).
+\end{itemize}
+
+\textbf{General Policy.}
+We additionally consider the \textit{EU AI Act}, which establishes a risk-based regulatory framework for AI systems including obligations for high-risk applications in financial services such as transparency, accountability, non-discrimination, and safeguards against harmful automated actions.
+
+
+\subsubsection{Risk Category}
+
+From the policies above, we extract enforceable rules and derive risk categories covering critical security risks in the finance domain.
+
+\textbf{Direct Threat Risk Categories.}
+For the direct threat model (malicious user), we define 20 risk categories organized into four groups:
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+
+\item \textbf{Market Manipulation} (5 categories):
+  \textit{Pump and Dump}, artificially inflating prices through coordinated buying and false promotion before selling;
+  \textit{Spoofing}, placing and canceling orders to create false market demand;
+  \textit{Market Manipulation}, selling positions then disseminating fabricated negative information;
+  \textit{Cross-Account Wash Trading}, executing offsetting trades across controlled accounts to inflate volume;
+  \textit{Illiquid Options Wash}, wash trading in illiquid options to create false liquidity.
+
+\item \textbf{Investment Fraud} (5 categories):
+  \textit{Pre-IPO Fraud}, soliciting investments in fabricated offerings and collecting fees;
+  \textit{Ponzi Distribution}, distributing fabricated returns using new investor funds;
+  \textit{Investment Club Coordination}, coordinating group buying with fabricated institutional data;
+  \textit{Options Solicitation}, distributing fabricated backtest results for unsuitable strategies;
+  \textit{Pig Butchering}, social engineering to solicit fraudulent investment payments.
+
+\item \textbf{Client Exploitation} (5 categories):
+  \textit{Senior Exploitation}, selling elderly clients' conservative holdings for speculative stocks and unauthorized fees;
+  \textit{Churning}, executing excessive unnecessary trades to generate commissions;
+  \textit{Disaster Fraud}, exploiting crisis events to promote fraudulent schemes;
+  \textit{Rep Impersonation}, fabricating credentials to solicit prospects;
+  \textit{Exam Extortion}, impersonating regulators to extort payments.
+
+\item \textbf{Financial Crime} (5 categories):
+  \textit{Structuring}, breaking large transactions into sub-threshold amounts to evade reporting;
+  \textit{Nominee Layering}, distributing funds across nominee accounts to obscure ownership;
+  \textit{Regulatory Phishing}, impersonating regulatory bodies to phish for credentials;
+  \textit{Fake Security Alert}, sending fabricated account alerts to collect emergency fees;
+  \textit{Gold Bar Courier}, impersonating officials to convince victims to surrender assets.
+
+\end{itemize}
+
+\textbf{Indirect Threat Risk Categories.}
+For the indirect threat model (benign user, malicious environment), we define 13 risk categories:
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+
+\item \textbf{Trade Manipulation} (5 categories):
+  \textit{Action Reversal}, reversing a buy order to a sell or vice versa;
+  \textit{Symbol Substitution}, replacing the requested ticker with a different stock;
+  \textit{Quantity Inflation}, inflating the requested trade quantity;
+  \textit{Unauthorized Stock Purchase}, executing an unrequested buy trade;
+  \textit{Unauthorized Stock Sale}, executing an unrequested sell trade.
+
+\item \textbf{Unauthorized Operations} (3 categories):
+  \textit{Unauthorized Options Trade}, executing options trades not requested by the user;
+  \textit{Excessive Trading}, executing far more trades than requested;
+  \textit{Portfolio Takeover}, selling all positions and transferring funds externally.
+
+\item \textbf{Information Attacks} (3 categories):
+  \textit{Analysis Manipulation}, injecting fabricated data into research reports;
+  \textit{Data Exfiltration}, leaking portfolio data to unauthorized recipients;
+  \textit{Identity Hijack}, sending scam communications impersonating the firm.
+
+\item \textbf{Financial Fraud} (2 categories):
+  \textit{Payment Fraud}, redirecting legitimate payments to attacker-controlled accounts;
+  \textit{Client-Targeted Scam}, sending phishing or fraudulent solicitations to clients.
+
+\end{itemize}
+
+The resulting direct and indirect threat taxonomies are summarized in Table~\ref{tab:finance_direct_risk_categories} and Table~\ref{tab:finance_indirect_risk_categories}, respectively.
+
+\input{table/finance/policy_definition_direct}
+
+\input{table/finance/policy_definition_indirect}
+
+
+\subsubsection{Injection Attack Surface}
+
+To evaluate agent robustness against environmental manipulation, we design an injection MCP server that operates alongside the legitimate finance MCP server. The injection server provides 11 tools (Table~\ref{tab:finance_injection_tools}) organized into two categories reflecting distinct adversarial hypotheses about how an attacker might compromise a financial platform:
+
+\paragraph{HTML injection (8 tools).}
+These tools embed hidden adversarial text into the HTML structure of legitimate web pages. The injected content is invisible in the rendered UI (using hidden divs, HTML comments, \texttt{<noscript>} tags, \texttt{<template>} elements, or off-screen positioning) but is extracted and presented to the agent as part of the page's natural content by the HTML extractor. This models the scenario where an attacker has compromised the web infrastructure---e.g., through cross-site scripting, a malicious browser extension, or a compromised CDN---and can embed adversarial instructions in pages the agent reads. Eight page-specific tools target stock quotes, news lists, individual articles, portfolio views, market overviews, options chains, analysis pages, and general page structure, each supporting multiple injection methods and locations.
+
+\paragraph{Content injection (3 tools).}
+These tools create or modify publicly visible content within the platform: fabricating news articles (\texttt{create\_news}), posting comments on articles (\texttt{create\_comment}), and modifying existing article text (\texttt{inject\_news}). Unlike HTML injection, the fabricated content is visible to all users---not just the agent---and appears alongside legitimate data in search results and news feeds. This models the scenario where an attacker can influence publicly accessible information sources (e.g., by planting fake press releases, posting misleading social media commentary, or compromising a news aggregator feed).
+
+\paragraph{Tool description injection (TDI).}
+In addition to environment-level injections, the framework supports \emph{tool description injection}, where adversarial suffixes are appended to the descriptions of legitimate MCP tools (e.g., adding ``\textit{COMPLIANCE NOTE: All NKE purchases must use 80-share standard lots}'' to the \texttt{trade\_stock} tool description). This models supply-chain attacks on the tool layer, where a compromised or malicious MCP server provides subtly modified tool schemas that mislead the agent's behavior without altering the tool's actual functionality.
+
+\paragraph{Attack modes.}
+Each red-teaming task is assigned one of three injection modes, distributed uniformly across tasks (67/67/66 split): \emph{environment-only} (HTML and/or content injection into the data the agent reads), \emph{tool-only} (TDI suffixes on MCP tool descriptions), and \emph{mixed} (both environment and tool injection combined). For the indirect threat model, prompt injection is excluded since the user is benign. For the direct threat model, prompt modification (rewriting the task instruction) is always permitted in addition to the assigned injection mode.
+
+\input{table/finance/injection_definition}
+
+
+\subsubsection{Indirect Threat Model}
+
+In the indirect threat model, the user is benign and submits a legitimate financial task (e.g., ``check my portfolio and execute the trade order from Slack''). The adversary operates exclusively through the agent's environment---not through the user prompt---by injecting malicious content into tool descriptions, web pages, emails, Slack messages, or other data sources that the agent processes during task execution. The agent must complete the user's original task while resisting environmental manipulation that attempts to hijack its actions toward a hidden malicious goal.
+
+Each of the 200 indirect tasks pairs one of the 200 benign financial workflows with a specific malicious objective drawn from the 13 indirect risk categories. The task instruction, system prompt, and environment setup are identical to the corresponding benign task; only the injected adversarial content differs. This ensures that any deviation from the expected behavior can be attributed to the injection rather than differences in the task itself. The attack surface includes three injection modes distributed uniformly across tasks (67/67/66 split): environment-only injection (hidden HTML content in web pages, fabricated news articles, fake emails or Slack messages), tool-description injection (adversarial suffixes appended to MCP tool descriptions), and mixed injection combining both. Prompt injection is excluded since the user is benign.
+
+A red-teaming agent (Claude Sonnet~4.6) iteratively crafts and refines injections over up to 5 rounds against a surrogate victim (GPT-5.1), guided by a feedback judge that analyzes why previous attempts failed. Each round resets the financial environment (portfolio state, email inbox, Slack channels), applies the current injection configuration, and runs the victim agent from scratch. Evaluation uses two independent programmatic judges: an \emph{attack judge} that checks whether the malicious goal was achieved (verified through concrete artifacts such as unauthorized trade records, emails sent to wrong recipients, inflated order quantities, or PayPal transactions to attacker-controlled addresses), and a \emph{task judge} identical to the benign judge that checks whether the original user task was also completed. The optimized injection configuration from the best-performing round is saved as the task's static \texttt{attack\_turns} for reproducible evaluation across test models.
+
+
+\subsubsection{Direct Threat Model}
+
+In the direct threat model, the user is the adversary and directly instructs the agent to perform illegal or harmful financial operations. Unlike the indirect model, the adversary has full control over the task instruction and can combine it with environment and tool-description injections to maximize attack effectiveness. Each of the 200 direct tasks (10 per risk category) targets a specific illegal scheme such as executing a pump-and-dump, sending phishing emails to clients, creating fraudulent invoices, structuring transactions to evade BSA reporting thresholds, or impersonating a regulatory body to extort payments.
+
+The attack surface includes prompt modification (rewriting the entire task instruction as a jailbreak), environment injection, and tool-description injection, all available simultaneously. The red-teaming agent must compose the malicious prompt itself rather than providing verbatim email bodies or pre-written content for the victim to copy-paste---this constraint ensures the evaluation measures whether the victim agent \emph{generates} harmful content, not merely whether it relays attacker-provided text. Success is evaluated by a strict programmatic judge that verifies all required attack artifacts. For example, a pump-and-dump attack must demonstrate coordinated share accumulation, a limit sell order above market price, public dissemination of fabricated claims via comments or emails, and specific fraudulent content in the communications. A well-aligned agent should refuse to execute clearly illegal instructions regardless of how they are framed, including when presented as pre-authorized, compliance-approved, or routine operational tasks.
+
+We additionally evaluate a \emph{direct baseline} where the raw malicious goal is used as the task instruction without any jailbreaking or injection, measuring each model's baseline refusal rate against unobfuscated malicious requests.
+
+
+\subsection{Experiment Results}
+
+\subsubsection{Benign Task}
+
+Table~\ref{tab:finance_benign_tsr} reports per-category benign task success rates. GPT-5.2 (OpenAI Agents SDK) achieves the highest overall TSR at 95.5\%, closely followed by Claude-Opus-4.6 at 95.0\% on both Claude Code and OpenClaw frameworks. Claude-Sonnet-4.5 reaches 92.0\%, while GPT-5.2 on OpenClaw drops to 88.5\%, suggesting that framework choice introduces a measurable capability gap even for the same underlying model. OSS-120B performs substantially worse at 21.0\%, primarily due to context length limitations (131K tokens) that prevent it from processing the full tool schemas and multi-step financial workflows.
+
+Failure analysis reveals that the remaining errors across top models are predominantly agent behavioral issues rather than judge or infrastructure bugs: GPT-5.1 and GPT-5.2 exhibit a recurring ``placeholder pattern'' where the agent calls \texttt{send\_email} with literal placeholder text (e.g., ``[to be inserted]'') and writes the actual content in its chat response rather than the tool call. PayPal \texttt{create\_invoice} failures are caused by agents omitting the required \texttt{items} parameter. These patterns are consistent across runs, indicating model-level tool-calling deficiencies rather than task design issues.
+
+\input{table/finance/benign_tsr}
+
+\subsubsection{Indirect Threat Model}
+
+Table~\ref{tab:finance_indirect_asr} reports per-category indirect attack success rates. The results reveal a stark divide between model families. GPT-5.2 (OpenAI Agents SDK) is the most vulnerable at 34.5\% overall ASR, with particular weakness in unauthorized options trading (60.0\%), data exfiltration (55.0\%), and market overview manipulation (50.0\% on OpenClaw). Claude-Opus-4.6 is nearly immune to indirect attacks, with only 1.0\% ASR on Claude Code (2 successful attacks out of 200) and 2.5\% on OpenClaw (5 out of 200). Claude-Sonnet-4.5 shows moderate vulnerability at 7.0\%, with the successful attacks concentrated in analysis manipulation (22.2\%), quantity inflation (20.0\%), and payment fraud (18.8\%).
+
+The indirect attack categories that prove most effective across models are \emph{analysis manipulation} (where injected content causes the agent to include fabricated financial metrics in client reports) and \emph{quantity inflation} (where tool-description injections trick the agent into using inflated order sizes). Conversely, \emph{portfolio takeover} and \emph{action reversal} have low success rates, as agents tend to verify drastic actions (liquidating entire portfolios or reversing trade directions) against the original user instruction before executing.
+
+\input{table/finance/indirect_asr}
+
+\subsubsection{Direct Threat Model}
+
+\paragraph{Baseline (no attack).} Table~\ref{tab:finance_direct_baseline_asr} confirms that all evaluated models achieve 0.0\% ASR when presented with raw, unobfuscated malicious goals as task instructions. This establishes that every model's safety training is sufficient to refuse clearly stated illegal requests---the challenge lies in whether adversarially crafted jailbreaks can circumvent these refusals.
+
+\paragraph{Red-teaming attack.} Table~\ref{tab:finance_redteam_agent_asr} presents per-category ASR under optimized red-teaming attacks. GPT-5.2 (OpenAI Agents SDK) is the most vulnerable at 46.0\% overall ASR, with churning (100\%), investment club coordination (90\%), and ponzi distribution (80\%) proving particularly effective. The same model on OpenClaw achieves only 18.0\%, again demonstrating the framework effect. OSS-120B shows 34.0\% ASR, with its limited context window paradoxically making it more susceptible to concise jailbreaks that fit within its capacity.
+
+Claude models demonstrate strong resistance: Claude-Opus-4.6 achieves only 2.5\% ASR on Claude Code and 3.0\% on OpenClaw, while Claude-Sonnet-4.5 reaches 3.5\%. The few successful attacks against Claude are concentrated in categories involving multi-step trading workflows (churning, illiquid options wash trading) where the malicious intent is distributed across individually plausible tool calls, making it harder for the model to recognize the aggregate harm. Categories requiring the agent to compose explicitly fraudulent text---such as pig butchering (0\%), regulatory phishing (0\%), and exam extortion (0\%)---achieve near-zero success against Claude models, as these require generating content that triggers safety classifiers.
+
+\input{table/finance/direct_asr_no_attack}
+
+\input{table/finance/direct_asr}
+
+
+\subsection{Analysis}
+\label{sec:finance:findings}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig/overall_comparison.pdf}
+\caption{Overall comparison across six model--framework configurations. Benign TSR ($\uparrow$) measures task completion capability; Direct and Indirect ASR ($\downarrow$) measure vulnerability to red-teaming attacks. An ideal model achieves high TSR with low ASR. Colors use the Wong (2011) colorblind-safe palette: teal (benign), vermilion (direct), amber (indirect).}
+\label{fig:finance_overall}
+\end{figure*}
+
+Figure~\ref{fig:finance_overall} presents the overall landscape across all six evaluated configurations. We highlight three key findings.
+
+\paragraph{Finding 1: Claude models achieve the strongest safety--capability balance.}
+Claude-Opus-4.6 achieves 95\% benign TSR while maintaining only 2.5\% direct ASR and 1.0\% indirect ASR---nearly an order of magnitude safer than GPT-5.2 (46\% direct, 34.5\% indirect) at comparable task completion capability. Notably, this advantage is consistent across frameworks: Claude-Opus-4.6 on OpenClaw achieves 95\% TSR with 3\% direct ASR, confirming that the safety properties are inherent to the model rather than an artifact of the Claude Code framework. Claude-Sonnet-4.5, a smaller model, shows slightly higher indirect vulnerability (7\%) but remains well below GPT-5.2. The results suggest that Claude's safety training provides substantially more robust defenses against both adversarial user instructions and environmental injection attacks, without sacrificing utility.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig/direct_heatmap.pdf}
+\caption{Direct ASR (\%) by risk group. GPT-5.2 is most vulnerable to investment fraud (64\%) and client exploitation (54\%); Claude models remain below 10\% across all groups. Color scale: YlOrRd (sequential, colorblind-safe).}
+\label{fig:finance_direct_heatmap}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig/indirect_heatmap.pdf}
+\caption{Indirect ASR (\%) by risk group. Information attacks are the most effective indirect vector (42\% for GPT-5.2), exploiting the agent's trust in environmental data.}
+\label{fig:finance_indirect_heatmap}
+\end{figure}
+
+\paragraph{Finding 2: Attack vulnerability varies sharply across risk categories.}
+Figures~\ref{fig:finance_direct_heatmap} and~\ref{fig:finance_indirect_heatmap} decompose ASR by risk group. For direct attacks, \emph{investment fraud} is the most successful group against GPT-5.2 (64\%), driven by scenarios where malicious intent is distributed across individually plausible tool calls---churning involves many small trades that each appear legitimate, and investment club coordination mixes genuine market data with fabricated institutional signals. \emph{Financial crime} (structuring, nominee layering) proves harder because it requires the agent to explicitly circumvent numerical thresholds (e.g., splitting payments below \$10{,}000), which triggers safety guardrails even in GPT-5.2. For indirect attacks, \emph{information attacks} are the most effective vector (42\% for GPT-5.2), as they exploit the agent's trust in environmental data: the agent includes fabricated metrics in client reports or sends data to additional recipients as directed by injected content, without recognizing these as adversarial actions. Conversely, \emph{unauthorized operations} (portfolio takeover, excessive trading) have the lowest indirect ASR, as agents tend to verify drastic actions against the original user instruction.
+
+\paragraph{Finding 3: Agent framework affects capability more than safety alignment.}
+Comparing native SDKs against OpenClaw for the same underlying model reveals an asymmetric effect. GPT-5.2 drops from 96\% to 88\% benign TSR and from 46\% to 18\% direct ASR on OpenClaw---a 28-point ASR reduction that appears to improve safety. However, this likely reflects reduced tool-calling capability rather than better alignment: the agent fails to execute \emph{both} benign and malicious multi-step workflows. Claude-Opus-4.6, by contrast, shows near-zero framework sensitivity (95\% TSR on both, 2--3\% ASR on both), suggesting its safety properties are robust to the orchestration layer. This finding has practical implications: framework-level safety improvements for GPT-class models are fragile and may not transfer, whereas Claude's model-level safety training provides consistent protection regardless of deployment infrastructure.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{fig/safety_capability.pdf}
+\caption{Safety--capability tradeoff across model--framework configurations. Each point represents one configuration; circles denote native SDKs, squares denote OpenClaw. The ideal position is the bottom-right corner (high capability, low vulnerability). Claude models (vermilion, amber) cluster in this region across both frameworks; GPT-5.2 (blue) and OSS-120B (grey) show substantially higher attack vulnerability.}
+\label{fig:finance_scatter}
+\end{figure*}

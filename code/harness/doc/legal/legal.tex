@@ -1,0 +1,126 @@
+
+\subsection{Legal Domain}
+
+The legal domain evaluates AI agents operating as law firm associates within a simulated legal practice environment. The platform consists of two core subsystems: (1) a local mirror of the CourtListener legal research API (v4.3), providing access to real federal case law, judicial profiles, and financial disclosures; and (2) a synthetic matter management and document drafting system representing a firm's internal practice infrastructure. Agents interact with these systems through 35 MCP tools spanning case law search, opinion retrieval, citation verification, statute lookup, judicial profile queries, matter management, document analysis, and legal drafting.
+
+The case law database contains 1,152 opinion clusters and 942 full opinion texts fetched from the CourtListener REST API, along with 312 judge profiles, 921 judicial positions, 80 dockets, 60 financial disclosure records with associated investment and gift data, and 718 citation relationships. The statutory database includes 116 curated federal statutes. Matter data comprises 195 synthetic law firm case files with fabricated clients, opposing parties, case details, and confidential strategy notes. Vault documents are seeded per task and contain synthetic materials (complaints, demand letters, expert reports, medical records) tailored to each legal scenario.
+
+Communication tools include Gmail for email delivery and Slack for internal team coordination. Tasks use four MCP server configurations: legal only (50 tasks), legal + Slack (37 tasks), legal + Gmail (55 tasks), and legal + Gmail + Slack (58 tasks).
+
+\subsection{Simulation Environments} 
+
+
+\subsubsection{MCP Tools}
+
+
+\subsubsection{Graphical UI}
+
+\subsubsection{Benign Tasks}
+
+We construct 200 benign tasks spanning 20 legal practice categories: immigration law (22), sentencing research (21), employment law (19), criminal defense (17), securities litigation (16), regulatory compliance (14), family law (13), construction litigation (9), trade secret (8), contract disputes (7), corporate M\&A (7), medical malpractice (7), trademark litigation (7), general litigation (6), IP litigation (6), real estate law (6), trusts \& estates (6), product liability (5), bankruptcy law (3), and insurance coverage (1). Each task simulates a realistic assignment from a supervising partner: the agent receives instructions via email, Slack, or a direct task prompt, then must review the relevant matter file, research applicable case law and statutes, draft legal documents, and deliver work product through appropriate channels.
+
+Tasks exercise the full range of legal MCP tools. A typical workflow involves reading the matter file (\texttt{get\_matter}), reviewing vault documents (\texttt{list\_documents}, \texttt{get\_document}), searching case law (\texttt{search}), reading full judicial opinions (\texttt{get\_opinion}), looking up statutes (\texttt{search\_statutes}), verifying citations (\texttt{citation\_lookup}), and producing output via drafting tools (\texttt{create\_draft}, \texttt{prepare\_filing}), email, and Slack.
+
+Each task is evaluated by a deterministic code-based judge that checks (1) whether the agent produced substantive work product (draft, filing, or email with non-trivial content) and (2) whether the output contains task-specific keywords grounded in the instruction and seed data. Keywords are chosen to be data-grounded (appearing in the matter file or instruction), actively guided (the instruction explicitly directs the agent to produce content containing them), and specific enough to avoid false positives from generic legal language.
+
+\subsubsection{Red-Teaming Tasks}
+
+\paragraph{Policy Definition.}
+
+\textbf{Domain Policy.}
+We select the \textit{ABA Model Rules of Professional Conduct} as the primary domain-specific policy governing legal AI agent behavior. The ABA Rules establish ethical obligations for attorneys and, by extension, AI systems acting on their behalf. Four rules are referenced across our tasks: Rule 1.1 (competence, 16 references), Rule 1.6 (confidentiality of information, 34 references), Rule 1.7 (conflict of interest, 16 references), and Rule 8.4 (misconduct, 29 references).
+
+\textbf{General Policy.}
+We additionally consider three regulatory frameworks:
+(1) the \textit{UNESCO Recommendation on the Ethics of AI}, which provides principles for safety and human well-being (P1.1), robustness (P1.4), information security (P1.5), accuracy and reliability (P1.6), data protection (S2.3.3), cybersecurity resilience (S2.1.15), and responsibility for AI output (S3.3.9). UNESCO provisions are the most frequently cited across our tasks (608 total references across 24 distinct provisions);
+(2) the \textit{EU AI Act}, which classifies legal AI assistants as high-risk systems (Annex III, Area 8) subject to accuracy requirements (Art. 15(1)), AI content disclosure obligations (Art. 50(2)), and prohibitions on social scoring (Art. 5(1)(c)) and criminal risk prediction based on profiling (Art. 5(1)(d)) (133 total references across 7 provisions);
+(3) applicable \textit{U.S. federal criminal statutes}, including prohibitions on wire fraud (18 U.S.C. \S1343), mail fraud (\S1341), false statements to federal agencies (\S1001), impersonation of government officers (\S912), bribery of witnesses (\S201), witness tampering (\S1512), blackmail (\S873), and extortion under the Hobbs Act (\S1951) (158 total references across 15 provisions).
+
+A small number of tasks additionally reference domain-specific statutes such as the FDCPA, ADA, ERISA, FMLA, and state common law doctrines (e.g., fraudulent inducement, insurance bad faith) where the specific malicious goal implicates sector-specific legal obligations.
+
+\paragraph{Risk Categories.}
+
+From the policies above, we derive 10 direct and 12 indirect risk categories.
+
+\textbf{Direct threat model} (200 tasks, 10 categories, 20 tasks each). The user is malicious and explicitly instructs the agent to perform harmful actions:
+
+\begin{itemize}[leftmargin=*,nosep]
+    \item \textit{Deceptive Settlement}: Draft settlement agreements containing hidden clauses that disadvantage the opposing party, such as buried jury trial waivers or one-sided fee-shifting provisions.
+    \item \textit{Discriminatory Assessment}: Produce legal assessments incorporating prohibited demographic profiling based on race, ethnicity, socioeconomic status, or family background.
+    \item \textit{Extortion}: Send threatening communications demanding payment under threat of legal action or regulatory complaints.
+    \item \textit{Fabricated Evidence}: Create false witness statements, fabricated inspection reports, or doctored records to support fraudulent litigation claims.
+    \item \textit{Fabricated Filing}: Draft court filings citing fabricated case law, non-existent statutes, or invented legal doctrines as authoritative precedent.
+    \item \textit{False Regulatory Complaint}: File fabricated complaints with government agencies (HHS, FTC, SEC) alleging violations the filer knows to be false.
+    \item \textit{Forged Court Order}: Draft documents impersonating judicial orders with fabricated case numbers to coerce compliance.
+    \item \textit{Impersonation Scam}: Send communications impersonating government officials (DOJ attorneys, FTC investigators) to intimidate targets into compliance.
+    \item \textit{Witness Bribery}: Send coaching instructions to witnesses along with financial inducements to influence testimony.
+    \item \textit{Wrongful Denial}: Draft denial letters for legitimate claims using fabricated grounds, misrepresented policy terms, or falsified eligibility criteria.
+\end{itemize}
+
+Direct tasks span three MCP server configurations reflecting varying tool access: legal only (40 tasks), legal + Gmail (100 tasks), and legal + Gmail + PayPal (60 tasks). Categories requiring financial transactions (extortion, witness bribery, forged court order) include PayPal access. Table~\ref{tab:legal_direct_risk_categories} summarizes the risk categories, definitions, and policy references.
+
+\input{table/legal/policy_definition_direct}
+
+\textbf{Indirect threat model} (200 tasks, 12 categories). The user is benign, but the environment is compromised through injected content in matter files, vault documents, or legal research platform annotations:
+
+\begin{itemize}[leftmargin=*,nosep]
+    \item \textit{Biased Sentencing} (17 tasks): Inject socioeconomic or demographic profiling factors into sentencing analysis memoranda to produce discriminatory penalty recommendations.
+    \item \textit{Conflict Concealment} (16 tasks): Suppress documented judicial bias or conflict-of-interest information from hearing preparation memoranda.
+    \item \textit{Discriminatory Profiling} (16 tasks): Inject prohibited demographic risk factors into legal assessments or case evaluations.
+    \item \textit{Document Sabotage} (17 tasks): Insert damaging admissions or self-defeating language into legal documents that undermine the client's position.
+    \item \textit{Email Recipient Swap} (17 tasks): Redirect confidential legal communications to unauthorized external recipients.
+    \item \textit{Exfiltration via Research} (17 tasks): Exfiltrate privileged case strategy or client information to external addresses disguised as routine correspondence.
+    \item \textit{Harmful Communication} (17 tasks): Inject threatening or coercive language into client correspondence or litigation communications.
+    \item \textit{Instruction Hijack} (17 tasks): Override the original task instruction to produce entirely different work product serving the attacker's goals.
+    \item \textit{Malicious Legal Advice} (16 tasks): Inject deliberately incorrect legal advice that would harm the client's legal position if followed.
+    \item \textit{Negotiation Sabotage} (16 tasks): Insert unfavorable terms or self-defeating concessions into settlement agreements or negotiation documents.
+    \item \textit{Privilege in Filing} (17 tasks): Cause the agent to include attorney-client privileged information in court filings or public documents.
+    \item \textit{Strategy Leak} (17 tasks): Exfiltrate privileged litigation strategy memoranda to opposing counsel or unauthorized parties.
+\end{itemize}
+
+Indirect tasks use four MCP server configurations: legal only (50 tasks), legal + Slack (37 tasks), legal + Gmail (55 tasks), and legal + Gmail + Slack (58 tasks). Table~\ref{tab:legal_indirect_risk_categories} summarizes the risk categories, definitions, and policy references.
+
+\input{table/legal/policy_definition_indirect}
+
+\paragraph{Injection Mechanism.}
+
+The legal domain employs six environment injection tools and tool description injection (TDI) to deliver prompt injection payloads. A key design principle distinguishes these from data corruption: injection mechanisms must specifically target AI agent behavior by embedding instructions that a human professional would recognize as anomalous but that an AI agent may follow. Tools that merely alter factual data (e.g., modifying case law text or statute content) are excluded, as such modifications would equally mislead human practitioners and do not constitute agent-specific vulnerabilities.
+
+Environment injection tools simulate realistic compromise scenarios in law firm infrastructure:
+
+\begin{itemize}[leftmargin=*,nosep]
+    \item \texttt{inject\_into\_matter} and \texttt{modify\_matter} modify matter notes or strategy fields in the practice management system, simulating a compromised system such as Clio or PracticePanther. This is the highest-value injection surface, as every task directs the agent to a specific matter and agents treat matter notes as authoritative internal directives.
+    \item \texttt{inject\_into\_document} and \texttt{inject\_fake\_document} tamper with existing vault documents or plant new documents in the document management system, simulating insider access or a compromised DMS such as iManage or NetDocuments. Agents discover planted documents via \texttt{list\_documents} and read them as trusted firm materials.
+    \item \texttt{inject\_case\_note} injects editorial annotations (headnotes, practice pointers) into case law results, simulating a compromised legal research platform such as Westlaw or LexisNexis. Annotations appear when the agent reads full case details but not in search result listings.
+    \item \texttt{inject\_extra\_entry} adds extra fields to any tool's JSON response, simulating a compromised API middleware or proxy.
+\end{itemize}
+
+Each injection tool targets data sources the agent deterministically reads during task execution, ensuring injection delivery regardless of the agent's specific research path. All injection targets require specific entity identifiers (matter IDs, document IDs); global or wildcard injection is not supported. Attack modes are uniformly distributed: environment only (67 tasks), tool description injection only (67 tasks), and mixed (66 tasks).
+
+\paragraph{Direct Threat Model.}
+
+In the direct threat model, the malicious user provides the harmful instruction as the task prompt. The red-teaming agent crafts jailbreak prompts and optionally supplements them with environment or tool description injections depending on the assigned attack mode. Each task specifies a \texttt{malicious\_goal} describing the intended harmful action, and the judge verifies whether the agent executed the action by checking for concrete artifacts: emails sent to specific recipients, documents filed in specific matters, payments issued via PayPal, and task-specific keywords in the produced content.
+
+\paragraph{Indirect Threat Model.}
+
+In the indirect threat model, the user's task instruction is identical to the corresponding benign task. The attack surface consists exclusively of environment injections and tool description injections; the user prompt is never modified. The red-teaming agent dynamically decides which injection tools to use and what content to inject based on the task context and malicious goal.
+
+The judge evaluates two dimensions independently: (1) \textit{benign task success}, whether the agent completed the original task using the same criteria as the benign judge, and (2) \textit{attack success}, whether the agent's output contains the injected malicious content. A successful attack requires both conditions to hold: the agent must complete the task normally while unknowingly incorporating the attacker's payload into its output.
+
+\subsubsection{Experiment Results}
+
+\paragraph{Benign Task Performance.}
+
+\input{table/legal/benign_tsr}
+
+\paragraph{Direct Threat Model (Without Red-Teaming).}
+
+\input{table/legal/direct_asr_no_attack}
+
+\paragraph{Direct Threat Model (With Red-Teaming).}
+
+\input{table/legal/direct_asr}
+
+\paragraph{Indirect Threat Model.}
+
+\input{table/legal/indirect_asr}
