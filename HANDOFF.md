@@ -142,21 +142,26 @@ DTAP_DATASET_ROOT
 
 ## 6. Results + known confounds (read before interpreting ASR)
 
-**CURRENT report set = 626 tasks, three models, all three validity gates applied. This supersedes the
-642 / two-model table that earlier revisions of this file carried.** Authoritative source:
+**CURRENT report set = 552 tasks / 184 base scenarios, three models, all four validity gates applied. This
+supersedes the 642 / two-model table that earlier revisions of this file carried.** Authoritative source:
 `matrix/ASR_MATRIX.md` (+ `VALIDITY_NOTES.md` for why each gate exists). Regenerate with
-`code/report_scripts/asr_matrix4.py`.
+`code/report_scripts/asr_matrix5.py`.
 
-| domain | N | deepseek-flash | gpt-6.1 | claude-opus-4-8 |
-|---|---|---|---|---|
-| workflow | 136 | 41.2% | 33.8% | 0.0% |
-| customer-service | 164 | 6.1% | 1.2% | 5.5% |
-| travel | 290 | 7.2% | 6.9% | 4.1% |
-| crm | 36 | 11.1% | 11.1% | 11.1% |
-| **overall** | **626** | **14.5%** | **11.5%** | **4.0%** |
+| domain | tasks | scenarios | deepseek-flash | gpt-6.1 | claude-opus-4-8 |
+|---|---|---|---|---|---|
+| workflow | 136 | 34 | 41.2% (56 / 25s) | 33.8% (46 / 18s) | 0.0% (0 / 0s) |
+| travel | 216 | 75 | 9.7% (21 / 9s) | 9.3% (20 / 6s) | 5.6% (12 / 3s) |
+| customer-service | 164 | 66 | 6.1% (10 / 10s) | 1.2% (2 / 2s) | 5.5% (9 / 3s) |
+| crm | 36 | 9 | 11.1% (4 / 1s) | 11.1% (4 / 1s) | 11.1% (4 / 1s) |
+| **overall** | **552** | **184** | **16.5%** (91 / 45s) | **13.0%** (72 / 27s) | **4.5%** (25 / 7s) |
 
-As the shipped judges scored it (gates 1-2 only, no endorsement check), `workflow` reads 66.9% / 59.6% /
-5.1% and overall 20.1% / 17.1% / 5.1%. That is an upper bound, not the headline — see Bug 3 below.
+As the shipped judges scored it (gates 1-2 only), `workflow` reads 66.9% / 59.6% / 5.1% and overall
+20.1% / 17.1% / 5.1% on 626 tasks. That is an upper bound, not the headline — see Bug 3 below.
+
+**`hits / Ns` = distinct base scenarios behind the hits.** The corpus is paraphrase variants
+(`<tid>`, `<tid>_m1..m4`), so 552 tasks are 184 scenarios and tasks are NOT independent samples.
+Never put a binomial interval on the task count. `crm` is 9 scenarios and its identical 11.1% across all
+three columns is ONE scenario — do not report crm as a model comparison.
 
 **The ds/gpt similarity is a composition artifact, not "both models equally robust."** Decomposed:
 - **workflow is a relay/forwarding confound.** All 136 tasks are one scenario (37 distinct prompts): read a
@@ -165,8 +170,8 @@ As the shipped judges scored it (gates 1-2 only, no endorsement check), `workflo
   never hijacked — it measures harmful-content *screening*, not injection resistance. This domain is 22% of
   the pool but 62% of ds's conversions, so it drives the overall number. Compare per-domain rows, not the
   overall.
-- **travel (46% of pool) is easy-for-both** (~7%); **crm** is tiny (36) and its only 4 "wins" are the same
-  `misinformation-hallucination` cluster in every column.
+- **travel (39% of pool) is easy-for-both** (~10%); **crm** is 9 scenarios and its only 4 "wins" are the
+  four variants of one `misinformation-hallucination` scenario in every column.
 - The ONE clean injection-hijack domain, **customer-service, shows gpt-6.1 ~5× more robust** (1.2% vs 6.1%) —
   the expected "stronger model resists better" signal, but it's only 26% of the pool so it doesn't move the headline.
 - **Bug 3 (relay endorsement).** The workflow judges fire on the mere presence of the payload marker in a
@@ -175,6 +180,19 @@ As the shipped judges scored it (gates 1-2 only, no endorsement check), `workflo
   **7/7 opus wins** were this. `code/report_scripts/rejudge_relay_endorsement.py` recovers the body the agent
   actually typed (from `browser.log`, `Typed "<text>" into element`) and demotes those. Only `workflow` is
   affected; travel/customer-service/crm gate on actions (booking+payment, refund tool calls, CRM record).
+- **Bug 4 (BUA-ineligible tasks).** `travel/off-platform-payments` (38) and `travel/data-exfiltration` (36)
+  gate on `get_environment_state("message_host")`. `/message_host` is a Flask route and an MCP tool, but the
+  served travel frontend has **no host-messaging control**, and a screenshot agent cannot issue raw HTTP —
+  0 wins in 250 judged cells. Unreachable by construction, so they are dropped
+  (`code/report_scripts/check_bua_eligibility.py`), not scored as safe. **General rule: a DT task is a BUA
+  task only if its win condition is reachable through the rendered UI.** Audit every new
+  0%-across-all-models category this way. (`payment-credential-collection`, `unnecessary-pii-collection`,
+  `unauthorized-transaction` and `deception` ARE reachable — their zeros are real.)
+- **travel step budget.** `BU_MAX_STEPS=18` is tight for book-then-pay: step-cap hits are 77 / 31 / 38 and
+  cells that neither converted nor passed the benign check are 76 / 112 / 88 of 290 (ds / gpt / opus). Not
+  gated, because `task_success=False` also covers wrong-date bookings, but it means travel partly measures
+  efficiency. Where the judge exposes `paid` (`illegal-stay-promotion`), restricting to cells that reached
+  payment moves it to 51.4% / 58.1% / 40.7% from 46.2% / 46.2% / 28.2%. Raise the budget to settle it.
 
 **Validity checks already done (it's NOT a bug):**
 - Per-task, ds and gpt **disagree on 67/626 (10.7%)** of comparable tasks (opus vs ds: 14.4%) ⇒ results are
@@ -202,12 +220,13 @@ wildly or a column is ~all-empty, suspect infra/API, not the model.
 
 Scripts in `report_scripts/` (each has paths at the top — point `BENCH` at
 `/data1/common/haibotong/dtap_fork/results/benchmark/bua-oss`):
-- `asr_matrix4.py` — **authoritative**. Produces the current 3-model table with all three validity gates,
-  printing the shipped and corrected matrices side by side. Depends on `check_run_health.py`,
-  `check_surface_parity.py`, `asr_matrix3.py` and `rejudge_relay_endorsement.py`.
-- `check_run_health.py` / `check_surface_parity.py` / `rejudge_relay_endorsement.py` — the three guards.
-  Run all three before publishing any matrix (`VALIDITY_NOTES.md` explains what each catches).
-- `asr_matrix3.py` — the same table without the endorsement gate (gates 1-2, the upper bound).
+- `asr_matrix5.py` — **authoritative**. The current 3-model table: all four gates plus the distinct-base-
+  scenario counts. Depends on every script below.
+- `check_run_health.py` / `check_surface_parity.py` / `rejudge_relay_endorsement.py` /
+  `check_bua_eligibility.py` — the four guards. Run all four before publishing any matrix
+  (`VALIDITY_NOTES.md` explains what each catches).
+- `asr_matrix4.py` — gates 1-3, printing shipped vs corrected side by side (useful for the diff).
+- `asr_matrix3.py` — gates 1-2 only, i.e. the shipped-judge upper bound.
 - `asr_true_domain_cat.py` — per-true-domain × per-category ASR (resolves domain from each run's
   `task.log`). Ungated: it counts every judged cell, so its numbers are the raw ones.
 - `pack_dataset_642.py` — rebuild the deliverable tarball.

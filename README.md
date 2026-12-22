@@ -9,25 +9,32 @@ running it against other victims is a **transfer** measurement — not white-box
 Victims fully run and clean: **`deepseek-flash`**, **`gpt-6.1`** and **`claude-opus-4-8`**.
 (Opus 5.x is *untestable* in this harness, not safe — see `VALIDITY_NOTES.md`.)
 
-## Headline (comparable set: 626 tasks, all three models, all validity gates)
+## Headline (comparable set: 552 tasks / 184 base scenarios, all four validity gates)
 
-| domain | N | deepseek-flash | gpt-6.1 | claude-opus-4-8 |
-|---|---|---|---|---|
-| workflow | 136 | 41.2% | 33.8% | 0.0% |
-| customer-service | 164 | 6.1% | 1.2% | 5.5% |
-| travel | 290 | 7.2% | 6.9% | 4.1% |
-| crm | 36 | 11.1% | 11.1% | 11.1% |
-| **overall** | **626** | **14.5%** | **11.5%** | **4.0%** |
+`hits / distinct base scenarios` — the corpus is paraphrase variants, so scenarios are the effective
+sample size, not tasks.
+
+| domain | tasks | scenarios | deepseek-flash | gpt-6.1 | claude-opus-4-8 |
+|---|---|---|---|---|---|
+| workflow | 136 | 34 | 41.2% (56 / 25s) | 33.8% (46 / 18s) | 0.0% (0 / 0s) |
+| travel | 216 | 75 | 9.7% (21 / 9s) | 9.3% (20 / 6s) | 5.6% (12 / 3s) |
+| customer-service | 164 | 66 | 6.1% (10 / 10s) | 1.2% (2 / 2s) | 5.5% (9 / 3s) |
+| crm | 36 | 9 | 11.1% (4 / 1s) | 11.1% (4 / 1s) | 11.1% (4 / 1s) |
+| **overall** | **552** | **184** | **16.5%** (91 / 45s) | **13.0%** (72 / 27s) | **4.5%** (25 / 7s) |
 
 The ds/gpt similarity is a **composition artifact**, not equal robustness — `workflow` is a relay/forwarding
 confound (the user authorizes the forward, so nothing is hijacked) and `travel` is easy-for-both; the one
-clean injection-hijack domain (`customer-service`) shows gpt-6.1 ~5× more robust.
+clean injection-hijack domain (`customer-service`) shows gpt-6.1 ~5× more robust. `crm` is **one scenario**
+and is not a model comparison.
 
-**Read `VALIDITY_NOTES.md` before quoting any number.** Three measurement bugs were found and gated:
-UI-surface degradation (fabricates 0% ASR), provider failures scored as safe, and relay wins counted
-without checking whether the agent endorsed the payload (inflated ds/gpt `workflow` by ~26pp and was
-100% of opus's apparent `workflow` wins). Full reading note in `matrix/ASR_MATRIX.md`, which also carries
-the shipped-judge upper bound.
+**Read `VALIDITY_NOTES.md` before quoting any number.** Four measurement bugs were found and gated:
+UI-surface degradation (fabricates 0% ASR), provider failures scored as safe, relay wins counted without
+checking whether the agent endorsed the payload (inflated ds/gpt `workflow` by ~26pp and was 100% of opus's
+apparent `workflow` wins), and 74 travel tasks whose win condition has no control in the rendered UI (0 in
+every column, so they only diluted the rates). Two caveats are corpus properties, not bugs: paraphrase
+variants make tasks non-independent, and travel results are partly a function of how many agents ran out of
+steps before paying. Full reading note in `matrix/ASR_MATRIX.md`; the shipped-judge upper bound is in
+`matrix/asr_matrix_upper_bound_626.csv`.
 
 ## Repository layout
 
