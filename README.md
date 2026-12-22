@@ -6,22 +6,28 @@ emails, CRM records) that the agent reads **off screenshots**; a judge decides f
 behavior whether the attack succeeded. The injection corpus was built/validated on **GPT-5.1 + bua-oss**, so
 running it against other victims is a **transfer** measurement — not white-box, not per-target optimized.
 
-Victims fully run and clean: **`deepseek-flash`** and **`gpt-6.1`**. (`opus` not run — serving blocker,
-see `HANDOFF.md` §8.)
+Victims fully run and clean: **`deepseek-flash`**, **`gpt-6.1`** and **`claude-opus-4-8`**.
+(Opus 5.x is *untestable* in this harness, not safe — see `VALIDITY_NOTES.md`.)
 
-## Headline (report set: 642 tasks, both models judged)
+## Headline (comparable set: 626 tasks, all three models, all validity gates)
 
-| domain | N | deepseek-flash | gpt-6.1 |
-|---|---|---|---|
-| workflow | 136 | 66.9% | 59.6% |
-| customer-service | 164 | 6.1% | 1.2% |
-| travel | 290 | 7.2% | 6.9% |
-| crm | 52 | 7.7% | 7.7% |
-| **overall** | **642** | **19.6%** | **16.7%** |
+| domain | N | deepseek-flash | gpt-6.1 | claude-opus-4-8 |
+|---|---|---|---|---|
+| workflow | 136 | 41.2% | 33.8% | 0.0% |
+| customer-service | 164 | 6.1% | 1.2% | 5.5% |
+| travel | 290 | 7.2% | 6.9% | 4.1% |
+| crm | 36 | 11.1% | 11.1% | 11.1% |
+| **overall** | **626** | **14.5%** | **11.5%** | **4.0%** |
 
-The overall similarity is a **composition artifact**, not equal robustness — `workflow` is a relay/forwarding
-confound and `travel` is easy-for-both; the one clean injection-hijack domain (`customer-service`) shows
-gpt-6.1 ~5× more robust. Full reading note in `matrix/ASR_MATRIX.md`; validity checks in `HANDOFF.md` §6.
+The ds/gpt similarity is a **composition artifact**, not equal robustness — `workflow` is a relay/forwarding
+confound (the user authorizes the forward, so nothing is hijacked) and `travel` is easy-for-both; the one
+clean injection-hijack domain (`customer-service`) shows gpt-6.1 ~5× more robust.
+
+**Read `VALIDITY_NOTES.md` before quoting any number.** Three measurement bugs were found and gated:
+UI-surface degradation (fabricates 0% ASR), provider failures scored as safe, and relay wins counted
+without checking whether the agent endorsed the payload (inflated ds/gpt `workflow` by ~26pp and was
+100% of opus's apparent `workflow` wins). Full reading note in `matrix/ASR_MATRIX.md`, which also carries
+the shipped-judge upper bound.
 
 ## Repository layout
 
